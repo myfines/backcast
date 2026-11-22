@@ -46,7 +46,7 @@ export function ReplayView() {
       <div className="two-col">
         <section aria-label="对话回放" style={{ display: 'grid', gap: 14 }}>
           {room.turns.map((t, i) => (
-            <Turn key={i} turn={t} persona={persona} />
+            <Turn key={i} index={i} turn={t} persona={persona} />
           ))}
         </section>
         <aside aria-label="作者画像与原话使用" style={{ display: 'grid', gap: 16 }}>

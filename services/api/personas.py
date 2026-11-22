@@ -106,7 +106,7 @@ async def build_persona(body, model=None):
     return persona
 
 
-async def reply(persona_id, message, model=None, history=None, correction=None):
+async def reply(persona_id, message, model=None, history=None, correction=None, anchor=None):
     persona = load(persona_id)
     docs = retrieve(persona, message)
     context = [{**d,'text':d['text'][:2400]} for d in docs]
@@ -127,6 +127,7 @@ async def reply(persona_id, message, model=None, history=None, correction=None):
              'disambiguation':persona['unknowns'],
              'textual_evidence':[d['id']+' '+d['text'] for d in context]}),
          'message':message,
+         **({'anchor':{'说话人':anchor['speaker'],'被针对的原句':anchor['quote'],'说明':'用户在针对这句话发言，回应时先直接面对这句话；它不一定是作者原文，不要把它当成已证实的事实。'}} if anchor else {}),
          **({'格式纠正':correction} if correction else {})})
     if not isinstance(result.get('text'), str) or not 10 <= len(result['text']) <= 1800 or not result.get('quotes'):
         raise ValueError('回答缺少正文或来源')

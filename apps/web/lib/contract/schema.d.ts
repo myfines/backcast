@@ -1282,6 +1282,22 @@ export interface components {
              */
             quotes: string[];
         };
+        /**
+         * MessageAnchor
+         * @description The sentence of an earlier turn that the user is pointing at (selected in the transcript).
+         */
+        MessageAnchor: {
+            /**
+             * Turn
+             * @description Index into room.turns
+             */
+            turn: number;
+            /**
+             * Quote
+             * @description Verbatim text of that turn
+             */
+            quote: string;
+        };
         /** OfficialSearchRequest */
         OfficialSearchRequest: {
             /** Query */
@@ -1452,6 +1468,7 @@ export interface components {
         RoomMessage: {
             /** Message */
             message: string;
+            anchor?: components["schemas"]["MessageAnchor"] | null;
         };
         /** RoomRequest */
         RoomRequest: {

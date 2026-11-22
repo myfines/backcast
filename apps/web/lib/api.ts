@@ -118,8 +118,11 @@ export type RoomTurn = {
   text: string;
   quotes?: SourceQuote[];
   reply_to_quote?: string;
+  /** The sentence of an earlier turn this user turn points at (verbatim, checked by the backend). */
+  anchor?: { turn: number; quote: string };
   created_at?: string;
 };
+export type MessageAnchor = { turn: number; quote: string };
 export type SummaryItem = { text: string; quotes: { turn: number; quote: string }[] };
 export type RoomSummary = {
   agreements: SummaryItem[];
@@ -255,7 +258,8 @@ export const api = {
   persona: (id: string) => request<Persona>(`${V1}/personas/${enc(id)}`),
   createDemoRoom: (council: boolean) => send<Room>('POST', `${V1}/rooms/demo`, { council }),
   room: (id: string) => request<Room>(`${V1}/rooms/${enc(id)}`),
-  sendRoomMessage: (id: string, message: string) => send<Room>('POST', `${V1}/rooms/${enc(id)}/messages`, { message }),
+  sendRoomMessage: (id: string, message: string, anchor?: MessageAnchor) =>
+    send<Room>('POST', `${V1}/rooms/${enc(id)}/messages`, anchor ? { message, anchor } : { message }),
 
   summarizeRoom: (id: string) => send<RoomSummary>('POST', `${V1}/rooms/${enc(id)}/summary`),
 

@@ -3691,6 +3691,30 @@
         "type": "object",
         "title": "LogicAssessment"
       },
+      "MessageAnchor": {
+        "properties": {
+          "turn": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Turn",
+            "description": "Index into room.turns"
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 2,
+            "title": "Quote",
+            "description": "Verbatim text of that turn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn",
+          "quote"
+        ],
+        "title": "MessageAnchor",
+        "description": "The sentence of an earlier turn that the user is pointing at (selected in the transcript)."
+      },
       "OfficialSearchRequest": {
         "properties": {
           "query": {
@@ -4120,6 +4144,16 @@
             "maxLength": 1500,
             "minLength": 4,
             "title": "Message"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageAnchor"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

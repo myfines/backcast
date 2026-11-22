@@ -315,6 +315,62 @@ test('rooms: challenge button prefills a follow-up, confidence is self-rated and
   expect(errors).toEqual([]);
 });
 
+test('rooms: selecting a sentence asks about exactly that sentence and the reference jumps back', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/rooms');
+  await page.getByRole('button', { name: '进入讨论室' }).click();
+  await expect(page).toHaveURL(/\/rooms\/[0-9a-f]{32}$/);
+  const roomId = page.url().split('/').pop()!;
+  const recorded = JSON.parse(readFileSync(resolve(__dirname, '../lib/replay/discussion-room.json'), 'utf-8'));
+  let current = { ...recorded, id: roomId };
+  await page.route(new RegExp(`/api/v1/rooms/${roomId}$`), (route) => route.fulfill({ json: current }));
+  let sent: { message: string; anchor?: { turn: number; quote: string } } | undefined;
+  await page.route(new RegExp(`/api/v1/rooms/${roomId}/messages$`), async (route) => {
+    sent = route.request().postDataJSON();
+    current = {
+      ...current,
+      turns: [
+        ...current.turns,
+        { role: 'user', kind: 'user', name: '用户', text: sent!.message, anchor: sent!.anchor },
+        { role: 'assistant', kind: 'author_avatar', name: current.author_label, text: '这是一条测试替身回应，用来检查界面，不是模型输出。', quotes: [] },
+      ],
+    };
+    await route.fulfill({ json: current });
+  });
+  await page.reload();
+  await expect(page.locator('.turn.avatar-turn')).toHaveCount(3);
+
+  // Select the first sentence of the first avatar reply (turn index 1).
+  const quote = recorded.turns[1].text.split(/(?<=[。！？!?])/)[0].trim();
+  await page.evaluate((q) => {
+    const el = document.querySelector('#turn-1 [data-turn-text]')!;
+    const node = el.firstChild!;
+    const at = node.textContent!.indexOf(q);
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + q.length);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  }, quote);
+  await page.getByRole('button', { name: '针对这句提问' }).click();
+  const chip = page.getByRole('group', { name: '针对的原句' });
+  await expect(chip).toContainText(quote);
+  await expect(page.getByRole('textbox', { name: '你的发言' })).toHaveValue(/依据是什么/);
+  // Nothing is sent until the user presses send.
+  expect(sent).toBeUndefined();
+
+  await page.getByRole('button', { name: '发送' }).click();
+  await expect.poll(() => sent?.anchor).toEqual({ turn: 1, quote });
+  await expect(chip).toHaveCount(0);
+  const ref = page.locator('.anchor-ref').last();
+  await expect(ref).toContainText(quote);
+  await ref.click();
+  await expect(page.locator('#turn-1')).toHaveClass(/flash/);
+  expect(errors).toEqual([]);
+});
+
 test('rooms: summary lists consensus and disagreements with cited sentences and picks no winner', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto('/rooms');

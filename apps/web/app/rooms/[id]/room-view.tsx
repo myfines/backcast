@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { FileText, ListChecks, Loader2, Send } from 'lucide-react';
+import { CornerDownRight, FileText, ListChecks, Loader2, Send, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, type Room } from '@/lib/api';
+import { api, ApiError, type MessageAnchor, type Room } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import { dateTime } from '@/lib/format';
 import { isApiNotFound } from '@/components/claim';
@@ -10,7 +10,7 @@ import { PersonaCard, SimulationNotice } from '@/components/persona';
 import { ConfidenceTracker } from '@/components/confidence';
 import { QuoteUsage } from '@/components/quote-usage';
 import { RoomSummaryCard } from '@/components/room-summary';
-import { Turn, challengeText } from '@/components/room-turn';
+import { Turn, challengeText, firstSentence } from '@/components/room-turn';
 import { Empty, ErrorState, Notice, Skeleton } from '@/components/ui';
 
 const MAX_USER_TURNS = 12;
@@ -24,6 +24,8 @@ export function RoomView({ id }: { id: string }) {
   const [summarizing, setSummarizing] = useState(false);
   const [summaryError, setSummaryError] = useState<string>();
   const health = useApi('health', api.health);
+  const [anchor, setAnchor] = useState<MessageAnchor>();
+  const [pick, setPick] = useState<{ turn: number; quote: string; x: number; y: number }>();
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -68,8 +70,42 @@ export function RoomView({ id }: { id: string }) {
   const text = message.trim();
   const canSend = !busy && text.length >= 4 && text.length <= 1500 && rounds < MAX_USER_TURNS;
 
+  // A text selection inside one turn's body becomes an offer to ask about exactly that sentence.
+  function readSelection() {
+    const sel = window.getSelection();
+    const quote = sel?.toString().trim() ?? '';
+    if (!sel || sel.rangeCount === 0 || quote.length < 2 || quote.length > 300) return setPick(undefined);
+    const holder = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>('[data-turn-text]') ?? null;
+    const a = holder(sel.anchorNode);
+    if (!a || a !== holder(sel.focusNode)) return setPick(undefined);
+    const turn = Number(a.closest<HTMLElement>('[data-turn-index]')?.dataset.turnIndex);
+    if (!Number.isInteger(turn) || !room?.turns[turn]?.text.includes(quote)) return setPick(undefined);
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    setPick({ turn, quote, x: Math.min(Math.max(rect.left + rect.width / 2, 90), window.innerWidth - 90), y: rect.bottom + 8 });
+  }
+
+  function askAbout() {
+    if (!pick) return;
+    setAnchor({ turn: pick.turn, quote: pick.quote });
+    if (!message.trim()) setMessage(`你说“${pick.quote.length > 48 ? `${pick.quote.slice(0, 48)}……` : pick.quote}”，依据是什么？`);
+    setSendError(undefined);
+    setPick(undefined);
+    window.getSelection()?.removeAllRanges();
+    inputRef.current?.focus();
+  }
+
+  function jumpTo(index: number) {
+    const el = document.getElementById(`turn-${index}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1600);
+  }
+
   // Fills the follow-up into the input box; the user reads it and decides whether to send (each send costs model calls).
-  function challenge(turn: Parameters<typeof challengeText>[0]) {
+  function challenge(turn: Parameters<typeof challengeText>[0], index: number) {
+    const quote = firstSentence(turn);
+    setAnchor(quote ? { turn: index, quote } : undefined);
     setMessage(challengeText(turn));
     setSendError(undefined);
     inputRef.current?.focus();
@@ -94,9 +130,10 @@ export function RoomView({ id }: { id: string }) {
     setSending(true);
     setSendError(undefined);
     try {
-      const next = await api.sendRoomMessage(id, text);
+      const next = await api.sendRoomMessage(id, text, anchor);
       setRoom(next);
       setMessage('');
+      setAnchor(undefined);
     } catch (err) {
       setSendError(err instanceof ApiError ? err.message : '发送没有成功，请重试。');
       await refresh();
@@ -146,14 +183,14 @@ export function RoomView({ id }: { id: string }) {
       </div>
 
       <div className="two-col">
-        <section aria-label="对话" style={{ display: 'grid', gap: 14 }}>
+        <section aria-label="对话" style={{ display: 'grid', gap: 14 }} onMouseUp={readSelection} onKeyUp={readSelection} onTouchEnd={() => setTimeout(readSelection, 250)}>
           {room.turns.length === 0 && (
             <div className="card pad muted" style={{ fontSize: 14 }}>
               还没有发言。先说出你对“{room.topic}”的立场，分身会据此回应。
             </div>
           )}
           {room.turns.map((t, i) => (
-            <Turn key={i} turn={t} persona={persona.data} onChallenge={challenge} challengeDisabled={busy || rounds >= MAX_USER_TURNS} />
+            <Turn key={i} index={i} turn={t} persona={persona.data} onChallenge={challenge} challengeDisabled={busy || rounds >= MAX_USER_TURNS} onJump={jumpTo} speakerOf={(n) => room.turns[n]?.name} />
           ))}
           {busy && (
             <div className="card pad" role="status" aria-live="polite" style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 14 }}>
@@ -170,7 +207,22 @@ export function RoomView({ id }: { id: string }) {
 
           {room.summary && <RoomSummaryCard summary={room.summary} turns={room.turns} />}
 
+          {pick && !busy && rounds < MAX_USER_TURNS && (
+            <button type="button" className="btn small primary select-ask" style={{ left: pick.x, top: pick.y }} onMouseDown={(e) => e.preventDefault()} onClick={askAbout}>
+              <CornerDownRight size={14} aria-hidden /> 针对这句提问
+            </button>
+          )}
+
           <form className="card pad" onSubmit={send} aria-label="发言">
+            {anchor && (
+              <div className="anchor-chip" role="group" aria-label="针对的原句">
+                <CornerDownRight size={14} aria-hidden style={{ marginTop: 3 }} />
+                <span>针对{room.turns[anchor.turn]?.name ?? '前面的发言'}的这句：<q>{anchor.quote}</q></span>
+                <button type="button" className="btn small" aria-label="取消针对这句" onClick={() => setAnchor(undefined)}>
+                  <X size={14} aria-hidden />
+                </button>
+              </div>
+            )}
             <label className="field">
               <span>你的发言</span>
               <textarea
@@ -184,7 +236,7 @@ export function RoomView({ id }: { id: string }) {
                 maxLength={1500}
                 disabled={rounds >= MAX_USER_TURNS}
               />
-              <small>4–1500 字。分身最多参考最近 12 条发言。</small>
+              <small>4–1500 字。分身最多参考最近 12 条发言。在对话里选中一句话，可以直接针对它提问。</small>
             </label>
             {rounds >= MAX_USER_TURNS && (
               <div style={{ marginTop: 12 }}>

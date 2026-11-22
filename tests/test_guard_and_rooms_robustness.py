@@ -262,3 +262,48 @@ class SummaryTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AnchorTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        guard.limiter.reset()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {'BACKCAST_DB': self.tmp.name + '/anchor.sqlite3'})
+        self.env.start()
+        persist({'id': 'author', 'author_name': '甲', 'label': '甲 · AI分身，非本人', 'facets': [], 'unknowns': [],
+                 'documents': [{'id': 'p1', 'text': '远程需要文档沟通。', 'url': 'https://zhihu.com/1'}]})
+        self.seen = []
+        outer = self
+
+        class Ok:
+            async def generate(self, system, p):
+                outer.seen.append(p)
+                return {'text': '我理解你重视自由，但先判断任务是否写清楚，才好谈远程默认。', 'reply_to_quote': p['message'],
+                        'quotes': [{'source_id': 'p1', 'quote': '远程需要文档沟通'}]}
+
+        self.Ok = Ok
+        room = create_room(RoomRequest(persona_id='author', topic='远程办公'))
+        self.room = await discuss(room['id'], '我支持默认远程办公，也愿意先写文档。', Ok())
+
+    async def asyncTearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    async def test_anchor_is_saved_on_the_user_turn_and_passed_to_the_model(self):
+        from services.api.rooms import MessageAnchor
+        anchor = MessageAnchor(turn=1, quote='先判断任务是否写清楚')
+        out = await discuss(self.room['id'], '你说“先判断任务是否写清楚”，依据是什么？', self.Ok(), anchor=anchor)
+        self.assertEqual(out['status'], 'ready')
+        user_turn = out['turns'][2]
+        self.assertEqual(user_turn['anchor'], {'turn': 1, 'quote': '先判断任务是否写清楚'})
+        self.assertEqual(self.seen[-1]['anchor']['被针对的原句'], '先判断任务是否写清楚')
+
+    async def test_invented_anchor_is_rejected_and_does_not_lock_the_room(self):
+        from fastapi import HTTPException
+        from services.api.rooms import MessageAnchor
+        for bad in (MessageAnchor(turn=1, quote='这句话没人说过'), MessageAnchor(turn=9, quote='先判断任务')):
+            with self.assertRaises(HTTPException) as ctx:
+                await discuss(self.room['id'], '这是一条追问。', self.Ok(), anchor=bad)
+            self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(read_room(self.room['id'])['status'], 'ready')
+        self.assertEqual(len(read_room(self.room['id'])['turns']), 2)  # nothing was appended

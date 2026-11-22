@@ -25,8 +25,15 @@ class RoomRequest(BaseModel):
     council: bool = False
 
 
+class MessageAnchor(BaseModel):
+    """The sentence of an earlier turn that the user is pointing at (selected in the transcript)."""
+    turn: int = Field(ge=0, description='Index into room.turns')
+    quote: str = Field(min_length=2, max_length=300, description='Verbatim text of that turn')
+
+
 class RoomMessage(BaseModel):
     message: str = Field(min_length=4, max_length=1500)
+    anchor: MessageAnchor | None = None
 
 
 class DemoRequest(BaseModel):
@@ -116,27 +123,44 @@ def claim_room(room_id):
     return room
 
 
-async def reply_with_retry(persona_id, message, model, history):
+def resolve_anchor(room, anchor):
+    """The pointed-at sentence must really be in that turn; never store a made-up reference."""
+    if anchor is None:
+        return None
+    if anchor.turn >= len(room['turns']):
+        raise HTTPException(422,'引用的发言不存在')
+    turn=room['turns'][anchor.turn]
+    if anchor.quote not in turn['text']:
+        raise HTTPException(422,'选中的句子不在对应的发言中')
+    return dict(turn=anchor.turn,quote=anchor.quote,speaker=turn['name'])
+
+
+async def reply_with_retry(persona_id, message, model, history, anchor=None):
     """The fidelity guards (verbatim quotes, real reply anchor) reject some model outputs.
     Retry once, telling the model what was wrong; a model or network error is not retried."""
     correction=None
     for attempt in range(2):
         try:
-            return await reply(persona_id,message,model,history=history,correction=correction)
+            return await reply(persona_id,message,model,history=history,correction=correction,anchor=anchor)
         except ValueError as error:
             if attempt==1:
                 raise
             correction=str(error)
 
 
-async def discuss(room_id, message, model=None):
+async def discuss(room_id, message, model=None, anchor=None):
+    # Checked before the room is claimed, so a bad reference cannot leave it locked.
+    anchor=resolve_anchor(read_room(room_id),anchor)
     room=claim_room(room_id)
     model=model or DebateModel()
     history=[{'role':t['role'],'name':t['name'],'text':t['text']} for t in room['turns']][-12:]
-    room['turns'].append(dict(role='user',kind='user',name='用户',text=message,created_at=store.utcnow()))
+    user_turn=dict(role='user',kind='user',name='用户',text=message,created_at=store.utcnow())
+    if anchor:
+        user_turn['anchor']=dict(turn=anchor['turn'],quote=anchor['quote'])
+    room['turns'].append(user_turn)
     save_room(room)
     try:
-        answer=await reply_with_retry(room['persona_id'],message,model,history)
+        answer=await reply_with_retry(room['persona_id'],message,model,history,anchor)
         room['turns'].append(dict(answer,role='assistant',kind='author_avatar',name=room['author_label']))
         save_room(room)
         if room['council']:
@@ -279,7 +303,7 @@ def report(room_id:str):
 
 @router.post('/{room_id}/messages',dependencies=[Depends(guard.limit_model)])
 async def message(room_id:str,body:RoomMessage):
-    result=await discuss(room_id,body.message)
+    result=await discuss(room_id,body.message,anchor=body.anchor)
     if result['status']=='failed':
         raise HTTPException(502,{'room_id':room_id,'message':result['error'],'partial_results_saved':True})
     return result

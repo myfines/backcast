@@ -4,6 +4,8 @@
 
 队友从 [讨论室交接说明](docs/ROOM_HANDOFF.md) 开始。启动后端后打开 `http://127.0.0.1:8000/api/v1/rooms/playground/ui`，即可新建示例、连续提问、展开原话。[真实三轮讨论记录](docs/examples/discussion-room.html) 保留了模型出错及被追问后纠正的过程。
 
+公开演示站的构建、部署与提交材料见 [演示站与提交说明](docs/DEMO_SUBMISSION.md)。
+
 下面的专家判断档案说明是旧方向，旧接口仍保留供参考。
 
 **想找有判断力的专业人士？先翻翻他的历史记录。**

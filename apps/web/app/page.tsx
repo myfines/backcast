@@ -1,10 +1,13 @@
 import { redirect } from 'next/navigation';
 import { Discover } from './discover';
+import { ReplayView } from './replay/replay-view';
+import { DEMO } from '@/lib/demo';
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
 
 export default async function Home({ searchParams }: { searchParams: Search }) {
+  if (DEMO) return <ReplayView />;
   const params = await searchParams;
   // Legacy share links from the first prototype: /?expert=kuo
   const expert = one(params.expert);

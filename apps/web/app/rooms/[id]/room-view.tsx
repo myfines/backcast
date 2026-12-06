@@ -4,6 +4,7 @@ import { CornerDownRight, FileText, ListChecks, Loader2, Send, X } from 'lucide-
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type MessageAnchor, type Room } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
+import { useTurnSelection } from '@/lib/use-turn-selection';
 import { dateTime } from '@/lib/format';
 import { isApiNotFound } from '@/components/claim';
 import { PersonaCard, SimulationNotice } from '@/components/persona';
@@ -25,7 +26,6 @@ export function RoomView({ id }: { id: string }) {
   const [summaryError, setSummaryError] = useState<string>();
   const health = useApi('health', api.health);
   const [anchor, setAnchor] = useState<MessageAnchor>();
-  const [pick, setPick] = useState<{ turn: number; quote: string; x: number; y: number }>();
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -70,27 +70,15 @@ export function RoomView({ id }: { id: string }) {
   const text = message.trim();
   const canSend = !busy && text.length >= 4 && text.length <= 1500 && rounds < MAX_USER_TURNS;
 
-  // A text selection inside one turn's body becomes an offer to ask about exactly that sentence.
-  function readSelection() {
-    const sel = window.getSelection();
-    const quote = sel?.toString().trim() ?? '';
-    if (!sel || sel.rangeCount === 0 || quote.length < 2 || quote.length > 300) return setPick(undefined);
-    const holder = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>('[data-turn-text]') ?? null;
-    const a = holder(sel.anchorNode);
-    if (!a || a !== holder(sel.focusNode)) return setPick(undefined);
-    const turn = Number(a.closest<HTMLElement>('[data-turn-index]')?.dataset.turnIndex);
-    if (!Number.isInteger(turn) || !room?.turns[turn]?.text.includes(quote)) return setPick(undefined);
-    const rect = sel.getRangeAt(0).getBoundingClientRect();
-    setPick({ turn, quote, x: Math.min(Math.max(rect.left + rect.width / 2, 90), window.innerWidth - 90), y: rect.bottom + 8 });
-  }
+  const selection = useTurnSelection(room?.turns);
+  const { pick } = selection;
 
   function askAbout() {
     if (!pick) return;
     setAnchor({ turn: pick.turn, quote: pick.quote });
     if (!message.trim()) setMessage(`你说“${pick.quote.length > 48 ? `${pick.quote.slice(0, 48)}……` : pick.quote}”，依据是什么？`);
     setSendError(undefined);
-    setPick(undefined);
-    window.getSelection()?.removeAllRanges();
+    selection.clear();
     inputRef.current?.focus();
   }
 
@@ -183,7 +171,7 @@ export function RoomView({ id }: { id: string }) {
       </div>
 
       <div className="two-col">
-        <section aria-label="对话" style={{ display: 'grid', gap: 14 }} onMouseUp={readSelection} onKeyUp={readSelection} onTouchEnd={() => setTimeout(readSelection, 250)}>
+        <section aria-label="对话" style={{ display: 'grid', gap: 14 }} onMouseUp={selection.read} onKeyUp={selection.read} onTouchEnd={() => setTimeout(selection.read, 250)}>
           {room.turns.length === 0 && (
             <div className="card pad muted" style={{ fontSize: 14 }}>
               还没有发言。先说出你对“{room.topic}”的立场，分身会据此回应。

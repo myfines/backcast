@@ -24,6 +24,8 @@ Author-avatar context rendering adapts `CharacterPromptTemplate.render_context_b
 
 Optional data adapter: [BAIGUANGMEI/zhihu-cli](https://github.com/BAIGUANGMEI/zhihu-cli), `pyzhihu-cli==0.2.4`, Apache-2.0. Invoked as a separately installed dependency through a read-only subprocess bridge; no upstream code copied. Installed distributions retain the upstream license. No browser credential extraction or write commands are exposed by the bridge.
 
+The “select a sentence and ask about it” interaction is inspired by the region-question flow of the team's own [myfines/ai-study-reader](https://github.com/myfines/ai-study-reader) (MIT). Only the idea was used; no code copied.
+
 Next.js (MIT), React (MIT), Tailwind CSS (MIT), Apache ECharts (Apache-2.0), Lucide (ISC), FastAPI (MIT), Uvicorn (BSD-3-Clause), HTTPX (BSD-3-Clause), Trafilatura (Apache-2.0), python-dotenv (BSD-3-Clause), Playwright (Apache-2.0, development).
 
 Upstream license files are distributed with installed packages. Dependency versions are pinned by the npm lockfile and requirements.txt.
